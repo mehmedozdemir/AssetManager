@@ -1,0 +1,309 @@
+@page "/assets/create"
+@using AssetManager.Domain.Entities
+@using AssetManager.Domain.Enums
+@using AssetManager.Domain.Interfaces
+@rendermode InteractiveServer
+
+<PageTitle>Create Asset</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Large" Class="mt-4">
+    <MudText Typo="Typo.h4" Class="mb-4">Create New Asset</MudText>
+
+    <MudPaper Class="pa-4">
+        <MudGrid>
+            <!-- Step 1: Select Customer -->
+            <MudItem xs="12" sm="4">
+                <MudSelect 
+                    T="int?" 
+                    Label="Customer" 
+                    @bind-Value="selectedCustomerId"
+                    Variant="Variant.Outlined"
+                    Required="true"
+                    Disabled="@isLoading">
+                    <MudSelectItem T="int?" Value="null">-- Select Customer --</MudSelectItem>
+                    @foreach (var customer in customers)
+                    {
+                        <MudSelectItem T="int?" Value="@customer.Id">@customer.Name</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+
+            <!-- Step 2: Select Environment -->
+            <MudItem xs="12" sm="4">
+                <MudSelect 
+                    T="int?" 
+                    Label="Environment" 
+                    @bind-Value="selectedEnvironmentId"
+                    Variant="Variant.Outlined"
+                    Required="true"
+                    Disabled="@(selectedCustomerId == null || isLoading)">
+                    <MudSelectItem T="int?" Value="null">-- Select Environment --</MudSelectItem>
+                    @foreach (var env in environments)
+                    {
+                        <MudSelectItem T="int?" Value="@env.Id">@env.Name</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+
+            <!-- Step 3: Select Asset Type -->
+            <MudItem xs="12" sm="4">
+                <MudSelect 
+                    T="int?" 
+                    Label="Asset Type" 
+                    @bind-Value="selectedAssetTypeId"
+                    Variant="Variant.Outlined"
+                    Required="true"
+                    Disabled="@isLoading">
+                    <MudSelectItem T="int?" Value="null">-- Select Asset Type --</MudSelectItem>
+                    @foreach (var assetType in assetTypes)
+                    {
+                        <MudSelectItem T="int?" Value="@assetType.Id">@assetType.Name</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+
+            <!-- Asset Name -->
+            <MudItem xs="12">
+                <MudTextField 
+                    Label="Asset Name" 
+                    @bind-Value="assetName"
+                    Variant="Variant.Outlined"
+                    Required="true"
+                    Disabled="@isLoading" />
+            </MudItem>
+
+            @if (showDynamicForm)
+            {
+                <MudItem xs="12">
+                    <MudDivider Class="my-4" />
+                    <MudText Typo="Typo.h6" Class="mb-4">Asset Attributes</MudText>
+                    <DynamicAssetForm 
+                        AttributeDefinitions="@attributeDefinitions"
+                        @bind-ValueDictionary="@assetValues" />
+                </MudItem>
+            }
+
+            <!-- Action Buttons -->
+            <MudItem xs="12" Class="mt-4">
+                <MudButton 
+                    Variant="Variant.Filled" 
+                    Color="Color.Primary" 
+                    OnClick="SaveAsset"
+                    Disabled="@(!CanSave || isLoading)">
+                    @if (isLoading)
+                    {
+                        <MudProgressCircular Size="Size.Small" Indeterminate="true" />
+                        <MudText Class="ml-2">Saving...</MudText>
+                    }
+                    else
+                    {
+                        <MudText>Save Asset</MudText>
+                    }
+                </MudButton>
+                <MudButton 
+                    Variant="Variant.Outlined" 
+                    Color="Color.Secondary" 
+                    OnClick="Cancel"
+                    Class="ml-2"
+                    Disabled="@isLoading">
+                    Cancel
+                </MudButton>
+            </MudItem>
+        </MudGrid>
+    </MudPaper>
+</MudContainer>
+
+@code {
+    [Inject] private IAssetRepository AssetRepository { get; set; } = null!;
+    [Inject] private IEncryptionService EncryptionService { get; set; } = null!;
+    [Inject] private NavigationManager NavigationManager { get; set; } = null!;
+    [Inject] private ISnackbar Snackbar { get; set; } = null!;
+
+    private List<Customer> customers = new();
+    private List<Domain.Entities.Environment> environments = new();
+    private List<AssetType> assetTypes = new();
+    private List<AttributeDefinition> attributeDefinitions = new();
+    private Dictionary<string, string?> assetValues = new();
+
+    private int? selectedCustomerId;
+    private int? selectedEnvironmentId;
+    private int? selectedAssetTypeId;
+    private string assetName = string.Empty;
+    private bool isLoading = false;
+    private bool showDynamicForm = false;
+
+    private bool CanSave => 
+        selectedCustomerId.HasValue && 
+        selectedEnvironmentId.HasValue && 
+        selectedAssetTypeId.HasValue && 
+        !string.IsNullOrWhiteSpace(assetName);
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadInitialData();
+    }
+
+    private async Task LoadInitialData()
+    {
+        try
+        {
+            isLoading = true;
+            customers = await AssetRepository.GetAllCustomersAsync();
+            assetTypes = await AssetRepository.GetAllAssetTypesAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error loading data: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task OnCustomerChanged(int? customerId)
+    {
+        selectedCustomerId = customerId;
+        selectedEnvironmentId = null;
+        environments.Clear();
+
+        if (customerId.HasValue)
+        {
+            try
+            {
+                isLoading = true;
+                environments = await AssetRepository.GetEnvironmentsByCustomerIdAsync(customerId.Value);
+            }
+            catch (Exception ex)
+            {
+                Snackbar.Add($"Error loading environments: {ex.Message}", Severity.Error);
+            }
+            finally
+            {
+                isLoading = false;
+            }
+        }
+    }
+
+    private async Task OnAssetTypeChanged(int? assetTypeId)
+    {
+        selectedAssetTypeId = assetTypeId;
+        showDynamicForm = false;
+        attributeDefinitions.Clear();
+        assetValues.Clear();
+
+        if (assetTypeId.HasValue)
+        {
+            try
+            {
+                isLoading = true;
+                var assetType = await AssetRepository.GetAssetTypeWithAttributesAsync(assetTypeId.Value);
+                
+                if (assetType != null)
+                {
+                    attributeDefinitions = assetType.AttributeDefinitions.OrderBy(ad => ad.Name).ToList();
+                    showDynamicForm = attributeDefinitions.Any();
+                }
+            }
+            catch (Exception ex)
+            {
+                Snackbar.Add($"Error loading attributes: {ex.Message}", Severity.Error);
+            }
+            finally
+            {
+                isLoading = false;
+            }
+        }
+    }
+
+    private async Task SaveAsset()
+    {
+        if (!CanSave) return;
+
+        try
+        {
+            isLoading = true;
+
+            // Validate required fields
+            foreach (var attr in attributeDefinitions.Where(a => a.IsRequired))
+            {
+                var key = attr.Id.ToString();
+                if (!assetValues.TryGetValue(key, out var value) || string.IsNullOrWhiteSpace(value))
+                {
+                    Snackbar.Add($"'{attr.Name}' is required.", Severity.Warning);
+                    return;
+                }
+            }
+
+            // Create the asset
+            var asset = new Asset
+            {
+                Name = assetName,
+                EnvironmentId = selectedEnvironmentId!.Value,
+                AssetTypeId = selectedAssetTypeId!.Value
+            };
+
+            var createdAsset = await AssetRepository.CreateAssetAsync(asset);
+
+            // Create asset values with encryption for password fields
+            foreach (var attr in attributeDefinitions)
+            {
+                var key = attr.Id.ToString();
+                if (assetValues.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value))
+                {
+                    var finalValue = value;
+
+                    // Encrypt password fields
+                    if (attr.DataType == DataType.Password)
+                    {
+                        finalValue = EncryptionService.Encrypt(value);
+                    }
+
+                    var assetValue = new AssetValue
+                    {
+                        AssetId = createdAsset.Id,
+                        AttributeDefinitionId = attr.Id,
+                        Value = finalValue
+                    };
+
+                    await AssetRepository.CreateAssetValueAsync(assetValue);
+                }
+            }
+
+            Snackbar.Add("Asset created successfully!", Severity.Success);
+            NavigationManager.NavigateTo("/assets");
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error saving asset: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void Cancel()
+    {
+        NavigationManager.NavigateTo("/assets");
+    }
+
+    // Watch for changes in dropdown values
+    private int? _previousCustomerId;
+    private int? _previousAssetTypeId;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (selectedCustomerId != _previousCustomerId)
+        {
+            _previousCustomerId = selectedCustomerId;
+            await OnCustomerChanged(selectedCustomerId);
+        }
+
+        if (selectedAssetTypeId != _previousAssetTypeId)
+        {
+            _previousAssetTypeId = selectedAssetTypeId;
+            await OnAssetTypeChanged(selectedAssetTypeId);
+        }
+    }
+}

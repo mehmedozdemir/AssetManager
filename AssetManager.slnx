@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="AssetManager.Domain/AssetManager.Domain.csproj" />
+  <Project Path="AssetManager.Infrastructure/AssetManager.Infrastructure.csproj" />
+  <Project Path="AssetManager.WebUI/AssetManager.WebUI.csproj" />
+</Solution>

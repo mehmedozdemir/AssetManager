@@ -1,0 +1,151 @@
+@using AssetManager.Domain.Entities
+@using AssetManager.Domain.Enums
+
+<MudGrid>
+    @foreach (var attribute in AttributeDefinitions)
+    {
+        <MudItem xs="12" sm="6">
+            @switch (attribute.DataType)
+            {
+                case DataType.Text:
+                    <MudTextField 
+                        Label="@attribute.Name"
+                        @bind-Value="@ValueDictionary[attribute.Id.ToString()]"
+                        Required="@attribute.IsRequired"
+                        Variant="Variant.Outlined"
+                        Margin="Margin.Dense" />
+                    break;
+
+                case DataType.Number:
+                    {
+                        var numValue = GetNumericValue(attribute.Id);
+                        <MudNumericField 
+                            Label="@attribute.Name"
+                            Value="@numValue"
+                            ValueChanged="@(v => SetNumericValue(attribute.Id, v))"
+                            Required="@attribute.IsRequired"
+                            Variant="Variant.Outlined"
+                            Margin="Margin.Dense"
+                            T="decimal?" />
+                    }
+                    break;
+
+                case DataType.Password:
+                    {
+                        var inputType = GetPasswordInputType(attribute.Id);
+                        var icon = _passwordVisibility.ContainsKey(attribute.Id) && _passwordVisibility[attribute.Id] 
+                            ? Icons.Material.Filled.VisibilityOff 
+                            : Icons.Material.Filled.Visibility;
+                        <MudTextField 
+                            Label="@attribute.Name"
+                            @bind-Value="@ValueDictionary[attribute.Id.ToString()]"
+                            Required="@attribute.IsRequired"
+                            InputType="@inputType"
+                            Variant="Variant.Outlined"
+                            Margin="Margin.Dense"
+                            Adornment="Adornment.End"
+                            AdornmentIcon="@icon"
+                            OnAdornmentClick="@(() => TogglePasswordVisibility(attribute.Id))"
+                            AdornmentAriaLabel="Toggle password visibility" />
+                    }
+                    break;
+
+                case DataType.Bool:
+                    {
+                        var boolValue = GetBoolValue(attribute.Id);
+                        <MudSwitch 
+                            Label="@attribute.Name"
+                            Value="@boolValue"
+                            ValueChanged="@(v => SetBoolValue(attribute.Id, v))"
+                            Color="Color.Primary"
+                            T="bool" />
+                    }
+                    break;
+            }
+        </MudItem>
+    }
+</MudGrid>
+
+@code {
+    [Parameter]
+    public List<AttributeDefinition> AttributeDefinitions { get; set; } = new();
+
+    [Parameter]
+    public Dictionary<string, string?> ValueDictionary { get; set; } = new();
+
+    [Parameter]
+    public EventCallback<Dictionary<string, string?>> ValueDictionaryChanged { get; set; }
+
+    private Dictionary<int, bool> _passwordVisibility = new();
+
+    protected override void OnParametersSet()
+    {
+        // Initialize dictionary keys for all attributes if not present
+        foreach (var attribute in AttributeDefinitions)
+        {
+            var key = attribute.Id.ToString();
+            if (!ValueDictionary.ContainsKey(key))
+            {
+                ValueDictionary[key] = attribute.DataType switch
+                {
+                    DataType.Bool => "false",
+                    _ => string.Empty
+                };
+            }
+        }
+    }
+
+    private decimal? GetNumericValue(int attributeId)
+    {
+        var key = attributeId.ToString();
+        if (ValueDictionary.TryGetValue(key, out var value) && !string.IsNullOrEmpty(value))
+        {
+            if (decimal.TryParse(value, out var result))
+                return result;
+        }
+        return null;
+    }
+
+    private void SetNumericValue(int attributeId, decimal? value)
+    {
+        var key = attributeId.ToString();
+        ValueDictionary[key] = value?.ToString() ?? string.Empty;
+        ValueDictionaryChanged.InvokeAsync(ValueDictionary);
+    }
+
+    private bool GetBoolValue(int attributeId)
+    {
+        var key = attributeId.ToString();
+        if (ValueDictionary.TryGetValue(key, out var value) && !string.IsNullOrEmpty(value))
+        {
+            return bool.TryParse(value, out var result) && result;
+        }
+        return false;
+    }
+
+    private void SetBoolValue(int attributeId, bool value)
+    {
+        var key = attributeId.ToString();
+        ValueDictionary[key] = value.ToString().ToLower();
+        ValueDictionaryChanged.InvokeAsync(ValueDictionary);
+    }
+
+    private void TogglePasswordVisibility(int attributeId)
+    {
+        if (_passwordVisibility.ContainsKey(attributeId))
+        {
+            _passwordVisibility[attributeId] = !_passwordVisibility[attributeId];
+        }
+        else
+        {
+            _passwordVisibility[attributeId] = true;
+        }
+    }
+
+    private InputType GetPasswordInputType(int attributeId)
+    {
+        return _passwordVisibility.ContainsKey(attributeId) && _passwordVisibility[attributeId]
+            ? InputType.Text
+            : InputType.Password;
+    }
+}

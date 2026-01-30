@@ -1,0 +1,174 @@
+@using AssetManager.Domain.Entities
+@using AssetManager.Domain.Enums
+@using AssetManager.Domain.Interfaces
+
+<MudTable Items="@assetValuesDisplay" Hover="true" Bordered="true" Striped="true" Dense="true">
+    <HeaderContent>
+        <MudTh>Attribute Name</MudTh>
+        <MudTh>Data Type</MudTh>
+        <MudTh>Value</MudTh>
+        <MudTh Style="width: 100px;">Actions</MudTh>
+    </HeaderContent>
+    <RowTemplate>
+        <MudTd DataLabel="Attribute Name">
+            <strong>@context.AttributeName</strong>
+            @if (context.IsRequired)
+            {
+                <MudChip Size="Size.Small" Color="Color.Error" Variant="Variant.Text">Required</MudChip>
+            }
+        </MudTd>
+        <MudTd DataLabel="Data Type">
+            <MudChip Size="Size.Small" Color="@GetDataTypeColor(context.DataType)" Variant="Variant.Text">
+                @context.DataType
+            </MudChip>
+        </MudTd>
+        <MudTd DataLabel="Value">
+            @if (context.DataType == DataType.Password)
+            {
+                @if (revealedPasswords.Contains(context.AssetValueId))
+                {
+                    <MudText Typo="Typo.body2" Color="Color.Primary">@context.DecryptedValue</MudText>
+                }
+                else
+                {
+                    <MudText Typo="Typo.body2">••••••••</MudText>
+                }
+            }
+            else if (context.DataType == DataType.Bool)
+            {
+                <MudIcon Icon="@(context.DisplayValue == "true" ? Icons.Material.Filled.CheckCircle : Icons.Material.Filled.Cancel)" 
+                         Color="@(context.DisplayValue == "true" ? Color.Success : Color.Error)" />
+                <MudText Typo="Typo.body2" Class="d-inline ml-2">@(context.DisplayValue == "true" ? "Yes" : "No")</MudText>
+            }
+            else
+            {
+                <MudText Typo="Typo.body2">@context.DisplayValue</MudText>
+            }
+        </MudTd>
+        <MudTd DataLabel="Actions">
+            @if (context.DataType == DataType.Password && !string.IsNullOrEmpty(context.DisplayValue))
+            {
+                @if (revealedPasswords.Contains(context.AssetValueId))
+                {
+                    <MudIconButton 
+                        Icon="@Icons.Material.Filled.VisibilityOff" 
+                        Color="Color.Default"
+                        Size="Size.Small"
+                        OnClick="@(() => HidePassword(context))"
+                        Title="Hide password" />
+                }
+                else
+                {
+                    <MudIconButton 
+                        Icon="@Icons.Material.Filled.Visibility" 
+                        Color="Color.Primary"
+                        Size="Size.Small"
+                        OnClick="@(() => RevealPassword(context))"
+                        Title="Reveal password" />
+                }
+            }
+        </MudTd>
+    </RowTemplate>
+    <NoRecordsContent>
+        <MudText Typo="Typo.body2" Align="Align.Center">No attribute values found.</MudText>
+    </NoRecordsContent>
+</MudTable>
+
+@code {
+    [Inject] private IEncryptionService EncryptionService { get; set; } = null!;
+    [Inject] private ISnackbar Snackbar { get; set; } = null!;
+
+    [Parameter]
+    public Asset Asset { get; set; } = null!;
+
+    [Parameter]
+    public List<AttributeDefinition> AttributeDefinitions { get; set; } = new();
+
+    private List<AssetValueDisplayModel> assetValuesDisplay = new();
+    private HashSet<int> revealedPasswords = new();
+
+    protected override void OnParametersSet()
+    {
+        LoadAssetValues();
+    }
+
+    private void LoadAssetValues()
+    {
+        assetValuesDisplay.Clear();
+
+        foreach (var attrDef in AttributeDefinitions)
+        {
+            var assetValue = Asset.AssetValues.FirstOrDefault(av => av.AttributeDefinitionId == attrDef.Id);
+            
+            var displayModel = new AssetValueDisplayModel
+            {
+                AssetValueId = assetValue?.Id ?? 0,
+                AttributeName = attrDef.Name,
+                DataType = attrDef.DataType,
+                IsRequired = attrDef.IsRequired,
+                DisplayValue = assetValue?.Value ?? string.Empty,
+                EncryptedValue = assetValue?.Value ?? string.Empty,
+                DecryptedValue = string.Empty
+            };
+
+            assetValuesDisplay.Add(displayModel);
+        }
+    }
+
+    private void RevealPassword(AssetValueDisplayModel model)
+    {
+        try
+        {
+            if (string.IsNullOrEmpty(model.EncryptedValue))
+            {
+                Snackbar.Add("No password value to reveal.", Severity.Warning);
+                return;
+            }
+
+            // Decrypt the password
+            model.DecryptedValue = EncryptionService.Decrypt(model.EncryptedValue);
+            revealedPasswords.Add(model.AssetValueId);
+
+            // TODO: Implement proper audit logging to database
+            // For now, log to console
+            Console.WriteLine($"[AUDIT LOG] Password revealed for Asset: {Asset.Name} (ID: {Asset.Id}), " +
+                            $"Attribute: {model.AttributeName}, User: [Current User], Timestamp: {DateTime.UtcNow:O}");
+
+            Snackbar.Add($"Password for '{model.AttributeName}' revealed.", Severity.Info);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Failed to decrypt password: {ex.Message}", Severity.Error);
+            Console.WriteLine($"[ERROR] Failed to decrypt password for Asset ID: {Asset.Id}, Error: {ex.Message}");
+        }
+    }
+
+    private void HidePassword(AssetValueDisplayModel model)
+    {
+        revealedPasswords.Remove(model.AssetValueId);
+        model.DecryptedValue = string.Empty;
+    }
+
+    private Color GetDataTypeColor(DataType dataType)
+    {
+        return dataType switch
+        {
+            DataType.Text => Color.Info,
+            DataType.Number => Color.Success,
+            DataType.Password => Color.Warning,
+            DataType.Bool => Color.Primary,
+            _ => Color.Default
+        };
+    }
+
+    private class AssetValueDisplayModel
+    {
+        public int AssetValueId { get; set; }
+        public string AttributeName { get; set; } = string.Empty;
+        public DataType DataType { get; set; }
+        public bool IsRequired { get; set; }
+        public string DisplayValue { get; set; } = string.Empty;
+        public string EncryptedValue { get; set; } = string.Empty;
+        public string DecryptedValue { get; set; } = string.Empty;
+    }
+}

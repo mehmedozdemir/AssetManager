@@ -1,0 +1,110 @@
+@page "/assets/{AssetId:int}"
+@using AssetManager.Domain.Entities
+@using AssetManager.Domain.Interfaces
+@rendermode InteractiveServer
+
+<PageTitle>Asset Details</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Large" Class="mt-4">
+    @if (isLoading)
+    {
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+    }
+    else if (asset == null)
+    {
+        <MudAlert Severity="Severity.Error">Asset not found.</MudAlert>
+    }
+    else
+    {
+        <MudText Typo="Typo.h4" Class="mb-2">@asset.Name</MudText>
+        <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-4">
+            @asset.AssetType?.Name
+        </MudText>
+
+        <MudGrid>
+            <MudItem xs="12" md="6">
+                <MudPaper Class="pa-4">
+                    <MudText Typo="Typo.h6" Class="mb-3">Asset Information</MudText>
+                    <MudGrid>
+                        <MudItem xs="12">
+                            <MudText Typo="Typo.body2" Color="Color.Secondary">Customer</MudText>
+                            <MudText Typo="Typo.body1">@asset.Environment?.Customer?.Name</MudText>
+                        </MudItem>
+                        <MudItem xs="12">
+                            <MudText Typo="Typo.body2" Color="Color.Secondary">Environment</MudText>
+                            <MudText Typo="Typo.body1">@asset.Environment?.Name</MudText>
+                        </MudItem>
+                        <MudItem xs="12">
+                            <MudText Typo="Typo.body2" Color="Color.Secondary">Asset Type</MudText>
+                            <MudText Typo="Typo.body1">@asset.AssetType?.Name</MudText>
+                        </MudItem>
+                    </MudGrid>
+                </MudPaper>
+            </MudItem>
+
+            <MudItem xs="12">
+                <MudPaper Class="pa-4">
+                    <MudText Typo="Typo.h6" Class="mb-3">Attributes & Values</MudText>
+                    <AssetValuesDisplay 
+                        Asset="@asset" 
+                        AttributeDefinitions="@attributeDefinitions" />
+                </MudPaper>
+            </MudItem>
+
+            <MudItem xs="12">
+                <MudButton 
+                    Variant="Variant.Outlined" 
+                    Color="Color.Secondary" 
+                    OnClick="GoBack">
+                    Back to Assets
+                </MudButton>
+            </MudItem>
+        </MudGrid>
+    }
+</MudContainer>
+
+@code {
+    [Parameter]
+    public int AssetId { get; set; }
+
+    [Inject] private IAssetRepository AssetRepository { get; set; } = null!;
+    [Inject] private NavigationManager NavigationManager { get; set; } = null!;
+    [Inject] private ISnackbar Snackbar { get; set; } = null!;
+
+    private Asset? asset;
+    private List<AttributeDefinition> attributeDefinitions = new();
+    private bool isLoading = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAssetDetails();
+    }
+
+    private async Task LoadAssetDetails()
+    {
+        try
+        {
+            isLoading = true;
+            
+            asset = await AssetRepository.GetAssetByIdAsync(AssetId);
+            
+            if (asset?.AssetType?.AttributeDefinitions != null)
+            {
+                attributeDefinitions = asset.AssetType.AttributeDefinitions.OrderBy(ad => ad.Name).ToList();
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error loading asset: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void GoBack()
+    {
+        NavigationManager.NavigateTo("/assets");
+    }
+}
